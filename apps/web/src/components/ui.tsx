@@ -1,5 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+
+import { CountUp } from "@/components/count-up";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -47,7 +49,11 @@ export function CardHeader({
         ) : null}
         <div>
           <h2 className="text-[1.0625rem] font-semibold text-ink">{title}</h2>
-          {description ? <p className="mt-0.5 text-[0.8125rem] text-muted">{description}</p> : null}
+          {description ? (
+            <p className="mt-1 text-[0.8125rem] font-medium leading-relaxed text-ink">
+              {description}
+            </p>
+          ) : null}
         </div>
       </div>
       {action}
@@ -68,7 +74,11 @@ export function SectionTitle({
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+        {description ? (
+          <p className="mt-1.5 max-w-3xl text-sm font-medium leading-relaxed text-ink">
+            {description}
+          </p>
+        ) : null}
       </div>
       {action}
     </div>
@@ -275,7 +285,9 @@ export function StatCard({
           </span>
         ) : null}
       </div>
-      <p className="mt-2 text-xl font-semibold tabular-nums text-ink sm:text-2xl">{value}</p>
+      <p className="mt-2 text-xl font-semibold tabular-nums text-ink sm:text-2xl">
+        {typeof value === "string" ? <CountUp value={value} /> : value}
+      </p>
       {hint ? <p className="mt-1 text-[0.75rem] text-muted">{hint}</p> : null}
     </div>
   );

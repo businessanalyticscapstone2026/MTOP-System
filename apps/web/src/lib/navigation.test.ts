@@ -35,6 +35,7 @@ describe("navigation", () => {
 
     expect(groups.find((group) => group.label === "Service desk")?.items.map((item) => item.href)).toEqual([
       "/staff/applications",
+      "/staff/walk-ins",
       "/staff/appointments",
       "/staff/form-requests",
     ]);

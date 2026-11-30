@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useMemo, useState, useTransition } from "react";
 import { Filter, X } from "lucide-react";
 
 import { Button } from "@/components/ui";
@@ -46,10 +46,14 @@ export function FilterBar({
 
   const currentQuery = searchParams.get(searchKey) ?? "";
   const [search, setSearch] = useState(currentQuery);
+  const [syncedQuery, setSyncedQuery] = useState(currentQuery);
 
-  useEffect(() => {
+  // Adjust state during render (rather than in an effect) when the URL query
+  // changes, so an external navigation resets the draft input immediately.
+  if (currentQuery !== syncedQuery) {
+    setSyncedQuery(currentQuery);
     setSearch(currentQuery);
-  }, [currentQuery]);
+  }
 
   const activeCount = useMemo(
     () =>

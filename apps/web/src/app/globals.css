@@ -44,6 +44,9 @@
   --color-page: #f7f7f8;
   --color-ink: #161213;
   --color-muted: #6b7280;
+  /* Slightly darker muted tone for explanatory copy, so descriptions stay
+     legible at small sizes without competing with the headings. */
+  --color-muted-strong: #4b5563;
   --color-line: #e5e7eb;
   --color-line-strong: #d1d5db;
 

@@ -54,7 +54,7 @@ function ChartFrame({
 
 /** A one-sentence reading of the chart, recomputed from the current data. */
 function ChartNote({ children }: { children: React.ReactNode }) {
-  return <p className="mt-2 text-[0.75rem] leading-relaxed text-muted">{children}</p>;
+  return <p className="mt-2 text-[0.8125rem] font-medium leading-relaxed text-ink">{children}</p>;
 }
 
 function describeApplicationTrend(data: TrendPoint[]): string {

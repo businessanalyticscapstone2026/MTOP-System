@@ -1,4 +1,4 @@
-import { ClipboardList, Sparkles } from "lucide-react";
+import { ClipboardList, Sparkles, UserPlus } from "lucide-react";
 
 import { UpcomingAppointmentsPanel } from "@/components/appointments/upcoming-panel";
 import { DocumentComplianceChart, ProcessingTimeChart } from "@/components/charts";
@@ -49,12 +49,18 @@ export default async function StaffDashboardPage() {
         title="Processing desk"
         description="Everything submitted by tricycle drivers and operators, and what needs a decision today."
         action={
-          overview.pending_applications > 0 ? (
-            <LinkButton href="/staff/applications?status=pending">
-              <ClipboardList className="h-4 w-4" />
-              Open the queue
+          <div className="flex flex-wrap gap-2">
+            <LinkButton href="/staff/walk-ins" variant="secondary">
+              <UserPlus className="h-4 w-4" />
+              Walk-in intake
             </LinkButton>
-          ) : undefined
+            {overview.pending_applications > 0 ? (
+              <LinkButton href="/staff/applications?status=pending">
+                <ClipboardList className="h-4 w-4" />
+                Open the queue
+              </LinkButton>
+            ) : null}
+          </div>
         }
       />
 

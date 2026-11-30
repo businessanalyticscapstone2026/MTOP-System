@@ -8,7 +8,7 @@ import { CertificateActions } from "@/components/records/certificate-actions";
 import { RecordPayment } from "@/components/records/record-payment";
 import { VerificationQr } from "@/components/records/verification-qr";
 import { Alert, Card, CardHeader, LinkButton, SectionTitle } from "@/components/ui";
-import { getCertificateSignedUrl, getFranchiseRecord, getStorageSignedUrl, listSettings } from "@/lib/data";
+import { getCertificateUrl, getFranchiseRecord, getStorageSignedUrl, listSettings } from "@/lib/data";
 import { formatDate, formatDateTime, humanizeKey } from "@/lib/format";
 import { buildVerificationUrl, resolveVerificationBaseUrl } from "@/lib/verification";
 import { isDemoMode } from "@/lib/env";
@@ -33,7 +33,7 @@ export async function RecordDetail({
   const readOnly = basePath === "/admin";
 
   const [certificateUrl, settings, signatureUrl] = await Promise.all([
-    getCertificateSignedUrl(recordId),
+    getCertificateUrl(record.certificate_storage_path),
     listSettings(),
     getStorageSignedUrl(record.application?.applicant_signature_storage_path),
   ]);
@@ -105,6 +105,11 @@ export async function RecordDetail({
                     >
                       {record.operator.full_name}
                     </Link>
+                  ) : record.application ? (
+                    <span>
+                      {record.application.operator_last_name}, {record.application.operator_first_name}{" "}
+                      <span className="text-[0.75rem] font-normal text-muted">(walk-in)</span>
+                    </span>
                   ) : (
                     "—"
                   )

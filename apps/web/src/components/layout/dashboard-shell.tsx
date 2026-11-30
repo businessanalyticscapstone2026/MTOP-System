@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -11,28 +11,37 @@ import { isDemoMode } from "@/lib/env";
 
 /**
  * Shared chrome for the administrator and staff consoles.
+ *
+ * The notifications query is streamed into its own Suspense boundaries so the
+ * page body paints as soon as its data is ready. `listNotifications` is wrapped
+ * in React `cache`, so the three consumers below still share one query.
  */
-export async function DashboardShell({
+export function DashboardShell({
   session,
   children,
 }: {
   session: SessionContext;
   children: ReactNode;
 }) {
-  const notifications = await listNotifications(12);
-  const unread = notifications.filter((notification) => !notification.read).length;
-
   return (
     <div className="flex min-h-screen bg-page">
-      <Sidebar role={session.role} unreadCount={unread} />
+      <Suspense fallback={<Sidebar role={session.role} unreadCount={0} />}>
+        <SidebarWithNotifications role={session.role} />
+      </Suspense>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar
-          fullName={session.profile.full_name}
-          role={session.role}
-          email={session.profile.email}
-          notifications={notifications}
-        />
+        <Suspense
+          fallback={
+            <Topbar
+              fullName={session.profile.full_name}
+              role={session.role}
+              email={session.profile.email}
+              notifications={[]}
+            />
+          }
+        >
+          <TopbarWithNotifications session={session} />
+        </Suspense>
 
         {isDemoMode() ? (
           <div className="border-b border-amber-200 bg-warning-50 px-4 py-2 text-[0.75rem] text-warning-600 lg:px-6">
@@ -50,11 +59,37 @@ export async function DashboardShell({
         </footer>
       </div>
 
-      <BottomNav role={session.role} unreadCount={unread} />
+      <Suspense fallback={<BottomNav role={session.role} unreadCount={0} />}>
+        <BottomNavWithNotifications role={session.role} />
+      </Suspense>
 
       {/* Live updates for notifications and application decisions. */}
       <RealtimeRefresher />
       <SessionTimeout />
     </div>
+  );
+}
+
+async function SidebarWithNotifications({ role }: { role: SessionContext["role"] }) {
+  const notifications = await listNotifications(12);
+  const unread = notifications.filter((notification) => !notification.read).length;
+  return <Sidebar role={role} unreadCount={unread} />;
+}
+
+async function BottomNavWithNotifications({ role }: { role: SessionContext["role"] }) {
+  const notifications = await listNotifications(12);
+  const unread = notifications.filter((notification) => !notification.read).length;
+  return <BottomNav role={role} unreadCount={unread} />;
+}
+
+async function TopbarWithNotifications({ session }: { session: SessionContext }) {
+  const notifications = await listNotifications(12);
+  return (
+    <Topbar
+      fullName={session.profile.full_name}
+      role={session.role}
+      email={session.profile.email}
+      notifications={notifications}
+    />
   );
 }

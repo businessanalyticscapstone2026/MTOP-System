@@ -208,7 +208,10 @@ export interface TodaMembership {
 export interface FranchiseApplication {
   id: string;
   application_number: string;
-  applicant_id: string;
+  /** Null for a walk-in applicant recorded by staff without an account. */
+  applicant_id: string | null;
+  /** True when staff recorded the application at the counter. */
+  is_walk_in: boolean;
   application_type: ApplicationType;
   status: ApplicationStatus;
   stage: ApplicationStage;
@@ -339,7 +342,10 @@ export interface FranchiseApplicationDetail extends FranchiseApplication {
   toda?: Pick<Toda, "id" | "name" | "code"> | null;
   documents?: FranchiseDocument[];
   reviewer?: Pick<Profile, "id" | "full_name"> | null;
-  record?: Pick<FranchiseRecord, "id" | "franchise_number" | "issued_at" | "expires_at" | "archived"> | null;
+  record?: Pick<
+    FranchiseRecord,
+    "id" | "franchise_number" | "issued_at" | "expires_at" | "archived" | "certificate_storage_path"
+  > | null;
   timeline?: ApplicationStatusHistory[];
   appointments?: ApplicationAppointment[];
   release?: DocumentRelease | null;
@@ -364,7 +370,8 @@ export interface FranchiseDocument {
 export interface FranchiseRecord {
   id: string;
   application_id: string;
-  operator_id: string;
+  /** Null when the franchise came from an account-less walk-in application. */
+  operator_id: string | null;
   toda_id: string;
   franchise_number: string;
   verification_code: string;

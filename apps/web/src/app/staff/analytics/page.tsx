@@ -120,7 +120,7 @@ export default async function StaffAnalyticsPage() {
 
       <Card>
         <CardHeader title="Reading the numbers" />
-        <ul className="space-y-2 text-[0.8125rem] text-muted">
+        <ul className="space-y-2 text-[0.8125rem] leading-relaxed text-muted-strong">
           <li>
             Approval rate is calculated over decided applications:{" "}
             <span className="font-medium text-ink">{formatPercent(overview.approval_rate)}</span>.

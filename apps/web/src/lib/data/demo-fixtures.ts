@@ -322,6 +322,7 @@ export const demoApplications: FranchiseApplicationDetail[] = (() => {
       id: uuid(0x3000 + index),
       application_number: `APP-${2024 + (index % 2)}-${String(index + 1).padStart(6, "0")}`,
       applicant_id: driver.id,
+      is_walk_in: false,
       application_type: type,
       status,
       stage: status === "approved" ? "completed" : status === "rejected" ? "rejected" : "submitted",
@@ -395,6 +396,7 @@ export const demoApplications: FranchiseApplicationDetail[] = (() => {
         issued_at: iso(reviewedDaysAgo ?? submittedDaysAgo, 15),
         expires_at: iso((reviewedDaysAgo ?? submittedDaysAgo) - 365, 15),
         archived: false,
+        certificate_storage_path: null,
       };
     }
 

@@ -17,7 +17,12 @@ import { startReviewAction, verifyDocumentAction } from "@/lib/actions/applicati
 import { DOCUMENT_LABELS, REQUIRED_DOCUMENTS } from "@/lib/constants";
 import { fileSize, formatDateTime } from "@/lib/format";
 import { isDemoMode } from "@/lib/env";
-import type { DocumentType, FranchiseDocument, FranchiseApplicationDetail } from "@/types/database";
+import type {
+  DocumentType,
+  DocumentVerificationStatus,
+  FranchiseApplicationDetail,
+  FranchiseDocument,
+} from "@/types/database";
 
 export function ReviewPanel({
   application,
@@ -35,12 +40,40 @@ export function ReviewPanel({
   const [documentReject, setDocumentReject] = useState<FranchiseDocument | null>(null);
   const [documentRemark, setDocumentRemark] = useState("");
 
+  // "UI first, then sync": the click paints the new status immediately, the
+  // server action runs in the background and `router.refresh` reconciles the
+  // page with the database afterwards. The override is keyed by a signature of
+  // the server props, so it is discarded automatically as soon as fresh data
+  // arrives (or a different application is rendered).
+  const [optimistic, setOptimistic] = useState<{
+    signature: string;
+    documents: Record<string, { status: DocumentVerificationStatus; remarks?: string | null }>;
+    startedAt: string | null;
+  } | null>(null);
+
+  const signature =
+    (application.review_started_at ?? "") +
+    documents.map((document) => `${document.id}:${document.verification_status}:${document.remarks ?? ""}`).join("|");
+  const pending = optimistic?.signature === signature ? optimistic : null;
+
+  function withStatus(document: FranchiseDocument) {
+    const override = pending?.documents[document.id];
+    return override
+      ? { ...document, verification_status: override.status, remarks: override.remarks ?? document.remarks }
+      : document;
+  }
+
+  const effectiveDocuments = documents.map(withStatus);
+  const reviewStartedAt = pending?.startedAt ?? application.review_started_at;
+
   const disabled = readOnly || isDemoMode();
   const decided = application.status !== "pending";
-  const verifiedCount = documents.filter((document) => document.verification_status === "verified").length;
+  const verifiedCount = effectiveDocuments.filter(
+    (document) => document.verification_status === "verified",
+  ).length;
 
   const byType = new Map<DocumentType, FranchiseDocument>();
-  documents.forEach((document) => byType.set(document.document_type, document));
+  effectiveDocuments.forEach((document) => byType.set(document.document_type, document));
 
   function refresh(result: { ok: boolean; message: string }) {
     setMessage({ ok: result.ok, text: result.message });
@@ -49,11 +82,19 @@ export function ReviewPanel({
       setDocumentReject(null);
       setDocumentRemark("");
       startTransition(() => router.refresh());
+    } else {
+      // The action failed, so drop the optimistic status and show the truth.
+      setOptimistic(null);
     }
   }
 
   async function handleStartReview() {
     setBusy(true);
+    setOptimistic({
+      signature,
+      documents: pending?.documents ?? {},
+      startedAt: new Date().toISOString(),
+    });
     refresh(await startReviewAction(application.id));
   }
 
@@ -63,6 +104,17 @@ export function ReviewPanel({
     remarks?: string,
   ) {
     setBusy(true);
+    setOptimistic({
+      signature,
+      documents: {
+        ...(pending?.documents ?? {}),
+        [document.id]: {
+          status,
+          remarks: status === "rejected" ? remarks : status === "pending" ? null : document.remarks,
+        },
+      },
+      startedAt: pending?.startedAt ?? null,
+    });
     refresh(
       await verifyDocumentAction({
         documentId: document.id,
@@ -87,8 +139,8 @@ export function ReviewPanel({
           }
           icon={Eye}
           action={
-            application.review_started_at ? (
-              <Badge tone="info">Review started {formatDateTime(application.review_started_at)}</Badge>
+            reviewStartedAt ? (
+              <Badge tone="info">Review started {formatDateTime(reviewStartedAt)}</Badge>
             ) : (
               <Button
                 variant="secondary"
@@ -105,17 +157,25 @@ export function ReviewPanel({
         <ol className="space-y-3">
           {REQUIRED_DOCUMENTS.map((type) => {
             const document = byType.get(type);
+            const paperCopy = document?.storage_path.startsWith("paper/") ?? false;
             return (
               <li key={type} className="rounded-lg border border-line p-3.5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-[0.875rem] font-medium text-ink">{DOCUMENT_LABELS[type]}</p>
                     {document ? (
-                      <p className="mt-0.5 text-[0.75rem] text-muted">
-                        {document.file_name} · {fileSize(document.file_size_bytes)} ·{" "}
-                        {document.mime_type}
-                        {document.uploaded_at ? ` · uploaded ${formatDateTime(document.uploaded_at)}` : ""}
-                      </p>
+                      paperCopy ? (
+                        <p className="mt-0.5 text-[0.75rem] text-muted">
+                          Physical copy on file
+                          {document.uploaded_at ? ` · received ${formatDateTime(document.uploaded_at)}` : ""}
+                        </p>
+                      ) : (
+                        <p className="mt-0.5 text-[0.75rem] text-muted">
+                          {document.file_name} · {fileSize(document.file_size_bytes)} ·{" "}
+                          {document.mime_type}
+                          {document.uploaded_at ? ` · uploaded ${formatDateTime(document.uploaded_at)}` : ""}
+                        </p>
+                      )
                     ) : (
                       <p className="mt-0.5 text-[0.75rem] text-secondary-600">
                         Not submitted — this requirement is missing.
@@ -134,7 +194,12 @@ export function ReviewPanel({
                     ) : null}
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">
-                      {isDemoMode() ? (
+                      {paperCopy ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-page px-2.5 py-1.5 text-[0.75rem] text-muted">
+                          <FileText className="h-3.5 w-3.5" />
+                          Paper copy at the office
+                        </span>
+                      ) : isDemoMode() ? (
                         <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-page px-2.5 py-1.5 text-[0.75rem] text-muted">
                           <FileText className="h-3.5 w-3.5" />
                           Preview mode — no file

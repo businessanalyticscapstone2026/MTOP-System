@@ -39,6 +39,14 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "2mb",
     },
+    // Reuse a recently visited console page from the client router cache while
+    // the server round trip completes. This makes back/forward and repeat
+    // navigation feel instant instead of showing a skeleton every time. Writes
+    // still invalidate the affected paths, so a mutation is never masked.
+    staleTimes: {
+      dynamic: 15,
+      static: 180,
+    },
   },
   async headers() {
     return [

@@ -11,6 +11,7 @@ import {
   Settings,
   Sparkles,
   Stamp,
+  UserPlus,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -176,6 +177,13 @@ const STAFF_NAV: NavGroup[] = [
         icon: FileText,
         capability: "applications.view_all",
         mobilePrimary: true,
+      },
+      {
+        href: "/staff/walk-ins",
+        label: "Walk-in Intake",
+        shortLabel: "Walk-in",
+        icon: UserPlus,
+        capability: "applications.view_all",
       },
       {
         href: "/staff/appointments",

@@ -128,7 +128,7 @@ export default async function AdminAnalyticsPage() {
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-1">
           <CardHeader title="Interpretation notes" icon={Users} />
-          <ul className="space-y-3 text-[0.8125rem] text-muted">
+          <ul className="space-y-3 text-[0.8125rem] leading-relaxed text-muted-strong">
             <li>
               <span className="font-medium text-ink">Approval rate</span> counts decided
               applications only (approved ÷ decided), so a large pending queue does not distort it.
@@ -209,7 +209,7 @@ export default async function AdminAnalyticsPage() {
         })}
         {expiring.length === 0 ? <EmptyState title="No franchise is near expiry" /> : null}
         {silentTodas.length > 0 ? (
-          <p className="mt-3 rounded-md bg-page px-3 py-2 text-[0.75rem] text-muted">
+          <p className="mt-3 rounded-md bg-page px-3 py-2 text-[0.75rem] text-muted-strong">
             TODAs with low registration coverage: {silentTodas.map((row) => row.toda_name).join(", ")}.
           </p>
         ) : null}

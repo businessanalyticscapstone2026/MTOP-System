@@ -35,6 +35,8 @@ import { formatDateTime, toDateTimeLocalValue } from "@/lib/format";
 import { isDemoMode } from "@/lib/env";
 import type {
   ApplicationAppointment,
+  ApplicationStage,
+  ApplicationStatus,
   AppointmentKind,
   AppointmentStatus,
   DocumentRelease,
@@ -63,6 +65,15 @@ export function HandlingPanel({
   const [, startTransition] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // "UI first, then sync": a pipeline action advances the stage in the browser
+  // immediately. The server action and the refresh that follows reconcile the
+  // real row; a failed action drops the override and shows the existing state.
+  const [optimistic, setOptimistic] = useState<{
+    signature: string;
+    stage: ApplicationStage;
+    status: ApplicationStatus;
+  } | null>(null);
 
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignStaffId, setAssignStaffId] = useState(application.assigned_staff_id ?? "");
@@ -101,10 +112,13 @@ export function HandlingPanel({
   const [appointmentError, setAppointmentError] = useState("");
 
   const locked = readOnly || isDemoMode();
-  const stage = application.stage;
-  const decided = application.status !== "pending";
+  const signature = `${application.stage}:${application.status}`;
+  const pending = optimistic?.signature === signature ? optimistic : null;
+  const stage = pending?.stage ?? application.stage;
+  const status = pending?.status ?? application.status;
+  const decided = status !== "pending";
   const terminal = TERMINAL_STAGES.has(stage);
-  const approved = application.status === "approved";
+  const approved = status === "approved";
   const verifiedCount = (application.documents ?? []).filter(
     (document) => document.verification_status === "verified",
   ).length;
@@ -117,14 +131,24 @@ export function HandlingPanel({
   function run(
     promise: Promise<{ ok: boolean; message: string }>,
     close?: () => void,
+    next?: { stage: ApplicationStage; status?: ApplicationStatus },
   ) {
     setBusy(true);
+    if (next) {
+      setOptimistic({
+        signature,
+        stage: next.stage,
+        status: next.status ?? status,
+      });
+    }
     void promise.then((result) => {
       setMessage({ ok: result.ok, text: result.message });
       setBusy(false);
       if (result.ok) {
         close?.();
         startTransition(() => router.refresh());
+      } else {
+        setOptimistic(null);
       }
     });
   }
@@ -257,7 +281,9 @@ export function HandlingPanel({
                   <Button
                     disabled={!allVerified || busy}
                     title={allVerified ? undefined : "Every documentary requirement must be verified first"}
-                    onClick={() => run(markVerifiedAction(application.id))}
+                    onClick={() =>
+                      run(markVerifiedAction(application.id), undefined, { stage: "verified" })
+                    }
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     Mark verified
@@ -265,14 +291,26 @@ export function HandlingPanel({
                 ) : null}
 
                 {stage === "verified" ? (
-                  <Button disabled={!allVerified || busy} onClick={() => run(recordApplicationAction(application.id))}>
+                  <Button
+                    disabled={!allVerified || busy}
+                    onClick={() =>
+                      run(recordApplicationAction(application.id), undefined, { stage: "recorded" })
+                    }
+                  >
                     <FileText className="h-4 w-4" />
                     Record application
                   </Button>
                 ) : null}
 
                 {stage === "recorded" ? (
-                  <Button disabled={busy} onClick={() => run(forwardForApprovalAction(application.id))}>
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      run(forwardForApprovalAction(application.id), undefined, {
+                        stage: "for_approval",
+                      })
+                    }
+                  >
                     Forward for approval
                   </Button>
                 ) : null}
@@ -447,7 +485,11 @@ export function HandlingPanel({
             <Button
               loading={busy}
               disabled={complianceReason.trim().length < 10}
-              onClick={() => run(requestComplianceAction(application.id, complianceReason), () => setComplianceOpen(false))}
+              onClick={() =>
+                run(requestComplianceAction(application.id, complianceReason), () => setComplianceOpen(false), {
+                  stage: "for_compliance",
+                })
+              }
             >
               Send for compliance
             </Button>
@@ -491,6 +533,7 @@ export function HandlingPanel({
                     note: endorsementNote,
                   }),
                   () => setEndorsementOpen(false),
+                  { stage: "ready_for_release" },
                 )
               }
             >
@@ -558,6 +601,10 @@ export function HandlingPanel({
                     reason: decisionReason,
                   }),
                   () => setDecisionOpen(false),
+                  {
+                    stage: decision === "approved" ? "for_endorsement" : "rejected",
+                    status: decision,
+                  },
                 )
               }
             >
@@ -640,6 +687,7 @@ export function HandlingPanel({
                     notes: releaseNotes,
                   }),
                   () => setReleaseOpen(false),
+                  { stage: "released" },
                 )
               }
             >
@@ -692,7 +740,11 @@ export function HandlingPanel({
         message="The application will be marked completed. This is the final processing stage and cannot be undone from the interface."
         confirmLabel="Complete application"
         loading={busy}
-        onConfirm={() => run(completeApplicationAction(application.id), () => setCompleteOpen(false))}
+        onConfirm={() =>
+          run(completeApplicationAction(application.id), () => setCompleteOpen(false), {
+            stage: "completed",
+          })
+        }
         onCancel={() => setCompleteOpen(false)}
       />
 

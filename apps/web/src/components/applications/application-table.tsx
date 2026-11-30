@@ -66,8 +66,9 @@ export function ApplicationTable({
                     </Link>
                   </td>
                   <td>
-                    <span className="block text-[0.8125rem] text-ink">
+                    <span className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-ink">
                       {application.operator_last_name}, {application.operator_first_name}
+                      {application.is_walk_in ? <Badge tone="info">Walk-in</Badge> : null}
                     </span>
                     <span className="block text-[0.75rem] text-muted">
                       {application.operator_contact_number}

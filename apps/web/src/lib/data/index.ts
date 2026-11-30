@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { cookies } from "next/headers";
 
 import { createClient } from "@/lib/supabase/server";
@@ -56,6 +57,8 @@ export interface ApplicationFilters {
   todaId?: string;
   from?: string;
   to?: string;
+  /** When true, only account-less applications recorded by staff. */
+  walkIn?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -146,7 +149,13 @@ async function demoSession(): Promise<SessionContext> {
   return { profile, role };
 }
 
-export async function getSessionProfile(): Promise<SessionContext | null> {
+/**
+ * Wrapped in React `cache` so the layout, the route guard and any nested
+ * server component share a single `auth.getUser()` + profile round trip per
+ * request. Without it every layout/page pair paid for the same two queries
+ * twice, which is the largest fixed cost of each navigation.
+ */
+export const getSessionProfile = cache(async (): Promise<SessionContext | null> => {
   if (isDemoMode()) {
     return demoSession();
   }
@@ -176,7 +185,7 @@ export async function getSessionProfile(): Promise<SessionContext | null> {
   if (!profileRow) return null;
   const profile = profileRow as unknown as Profile;
   return { profile, role: profile.role };
-}
+});
 
 export async function getAccountStateForCurrentUser(): Promise<
   { profile_id: string; role: UserRole; account_status: string; full_name: string } | null
@@ -201,12 +210,12 @@ export async function getAccountStateForCurrentUser(): Promise<
 /* Reference data                                                              */
 /* -------------------------------------------------------------------------- */
 
-export async function listTodas(): Promise<Toda[]> {
+export const listTodas = cache(async (): Promise<Toda[]> => {
   if (isDemoMode()) return demo.demoTodas;
   const supabase = await createClient();
   const { data } = await supabase.from("todas").select("*").order("name");
   return (data ?? []) as unknown as Toda[];
-}
+});
 
 /**
  * Every TODA with its members, for the multi-sheet membership workbook.
@@ -294,14 +303,14 @@ export async function listTodaMembership(): Promise<TodaMembership[]> {
   });
 }
 
-export async function listBarangays(): Promise<Barangay[]> {
+export const listBarangays = cache(async (): Promise<Barangay[]> => {
   if (isDemoMode()) return demo.demoBarangays;
   const supabase = await createClient();
   const { data } = await supabase.from("barangays").select("code, name").order("sort_order");
   return (data ?? []) as unknown as Barangay[];
-}
+});
 
-export async function listStaffMembers(): Promise<Profile[]> {
+export const listStaffMembers = cache(async (): Promise<Profile[]> => {
   if (isDemoMode()) return demo.demoProfiles.filter((p) => p.role !== "driver");
   const supabase = await createClient();
   const { data } = await supabase
@@ -310,7 +319,7 @@ export async function listStaffMembers(): Promise<Profile[]> {
     .in("role", ["staff", "administrator"])
     .order("last_name");
   return (data ?? []) as unknown as Profile[];
-}
+});
 
 /* -------------------------------------------------------------------------- */
 /* Analytics (computed in PostgreSQL; see rpc_analytics_* functions)           */
@@ -391,7 +400,7 @@ const APPLICATION_SELECT = `
   toda:todas!franchise_applications_toda_id_fkey(id, name, code),
   documents:franchise_documents(*),
   reviewer:profiles!franchise_applications_reviewed_by_fkey(id, full_name),
-  record:franchise_records(id, franchise_number, issued_at, expires_at, archived)
+  record:franchise_records(id, franchise_number, issued_at, expires_at, archived, certificate_storage_path)
 `;
 
 export async function listApplications(
@@ -412,6 +421,7 @@ export async function listApplications(
 
   if (filters.status && filters.status !== "all") query = query.eq("status", filters.status);
   if (filters.type && filters.type !== "all") query = query.eq("application_type", filters.type);
+  if (filters.walkIn) query = query.eq("is_walk_in", true);
   if (filters.todaId && filters.todaId !== "all") query = query.eq("toda_id", filters.todaId);
   if (filters.from) query = query.gte("submitted_at", filters.from);
   if (filters.to) query = query.lte("submitted_at", `${filters.to}T23:59:59.999Z`);
@@ -445,6 +455,7 @@ function filterDemoApplications(filters: ApplicationFilters): FranchiseApplicati
       return false;
     if (filters.type && filters.type !== "all" && application.application_type !== filters.type)
       return false;
+    if (filters.walkIn && !application.is_walk_in) return false;
     if (filters.todaId && filters.todaId !== "all" && application.toda_id !== filters.todaId)
       return false;
     if (filters.from && application.submitted_at < filters.from) return false;
@@ -840,14 +851,15 @@ export async function getStorageSignedUrl(path: string | null | undefined): Prom
   return data?.signedUrl ?? null;
 }
 
-export async function getCertificateSignedUrl(recordId: string): Promise<string | null> {  const record = await getFranchiseRecord(recordId);
-  if (!record?.certificate_storage_path) return null;
-  if (isDemoMode()) return null;
-
+/**
+ * Signs a certificate path that the caller already loaded. This exists so a
+ * screen holding the franchise record does not fetch that record a second time
+ * just to mint a URL.
+ */
+export async function getCertificateUrl(path: string | null | undefined): Promise<string | null> {
+  if (!path || isDemoMode()) return null;
   const supabase = await createClient();
-  const { data } = await supabase.storage
-    .from("certificates")
-    .createSignedUrl(record.certificate_storage_path, 300);
+  const { data } = await supabase.storage.from("certificates").createSignedUrl(path, 300);
   return data?.signedUrl ?? null;
 }
 
@@ -1132,7 +1144,7 @@ export async function listRecentActivity(limit = 8): Promise<ActivityLog[]> {
 /* Notifications and settings                                                  */
 /* -------------------------------------------------------------------------- */
 
-export async function listNotifications(limit = 12): Promise<Notification[]> {
+export const listNotifications = cache(async (limit = 12): Promise<Notification[]> => {
   if (isDemoMode()) return demo.demoNotifications.slice(0, limit);
   const supabase = await createClient();
   const { data } = await supabase
@@ -1141,7 +1153,7 @@ export async function listNotifications(limit = 12): Promise<Notification[]> {
     .order("created_at", { ascending: false })
     .limit(limit);
   return (data ?? []) as unknown as Notification[];
-}
+});
 
 export interface AnnouncementFilters {
   status?: AnnouncementStatus | "all";
@@ -1234,12 +1246,12 @@ export async function listDrivers(): Promise<Profile[]> {
   return (data ?? []) as unknown as Profile[];
 }
 
-export async function listSettings(): Promise<SystemSetting[]> {
+export const listSettings = cache(async (): Promise<SystemSetting[]> => {
   if (isDemoMode()) return demo.demoSettings;
   const supabase = await createClient();
   const { data } = await supabase.from("system_settings").select("*").order("category");
   return (data ?? []) as unknown as SystemSetting[];
-}
+});
 
 /**
  * The caller's most recent AI briefing, provided it is still inside its

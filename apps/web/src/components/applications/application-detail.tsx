@@ -12,16 +12,15 @@ import { Alert, Badge, Card, CardHeader, LinkButton, SectionTitle } from "@/comp
 import {
   getApplication,
   getApplicationAppointments,
-  getCertificateSignedUrl,
+  getCertificateUrl,
   getDocumentRelease,
   getFranchiseRecord,
   getStorageSignedUrl,
   listSettings,
   listStaffMembers,
 } from "@/lib/data";
-import { applicationTypeLabel, documentLabel, formatDate, relativeTime } from "@/lib/format";
+import { applicationTypeLabel, formatDate, relativeTime } from "@/lib/format";
 import { isDemoMode } from "@/lib/env";
-import type { SystemSetting } from "@/types/database";
 
 export async function ApplicationDetail({
   applicationId,
@@ -32,20 +31,18 @@ export async function ApplicationDetail({
 }) {
   const readOnly = basePath === "/admin";
 
-  const application = await getApplication(applicationId);
+  // Everything that does not depend on the application row is fetched in the
+  // same wave, so the page holds data for one round trip instead of six.
+  const [application, settings, staffMembers] = await Promise.all([
+    getApplication(applicationId),
+    listSettings(),
+    listStaffMembers(),
+  ]);
   if (!application) notFound();
 
   // Files stream through /api/documents/[id] when staff click "Open file", so
   // no signed URL is embedded here — one minted now would expire before use.
   const documents = application.documents ?? [];
-
-  const [appointments, release, staffMembers] = await Promise.all([
-    getApplicationAppointments(applicationId),
-    getDocumentRelease(applicationId),
-    listStaffMembers(),
-  ]);
-
-  const signatureUrl = await getStorageSignedUrl(application.applicant_signature_storage_path);
 
   // The embedded `record` on the application is only a summary. Re-fetch the
   // full franchise record so the certificate controls — the same components the
@@ -54,17 +51,22 @@ export async function ApplicationDetail({
   // A rejected application has no franchise. Even if a legacy record exists
   // from the old "record application" flow, none of its issuance controls are
   // offered here: rejection is terminal and cannot produce a franchise.
-  const record =
-    application.status === "rejected"
-      ? null
-      : application.record
-        ? await getFranchiseRecord(application.record.id)
-        : null;
-  let certificateUrl: string | null = null;
-  const settings: SystemSetting[] = await listSettings();
-  if (record) {
-    certificateUrl = await getCertificateSignedUrl(record.id);
-  }
+  const recordId =
+    application.status === "rejected" ? null : (application.record?.id ?? null);
+
+  const [appointments, release, signatureUrl, record, certificateUrl] = await Promise.all([
+    getApplicationAppointments(applicationId),
+    getDocumentRelease(applicationId),
+    getStorageSignedUrl(application.applicant_signature_storage_path),
+    recordId ? getFranchiseRecord(recordId) : Promise.resolve(null),
+    // The certificate path already travels with the embedded record, so the
+    // signed URL is minted alongside the record fetch rather than after it.
+    getCertificateUrl(
+      application.status === "rejected"
+        ? null
+        : (application.record?.certificate_storage_path ?? null),
+    ),
+  ]);
 
   return (
     <div className="space-y-5">
@@ -201,37 +203,50 @@ export async function ApplicationDetail({
           <ApplicationSummaryCard application={application} />
 
           <Card>
-            <CardHeader title="Applicant account" icon={User} />
-            <dl className="space-y-2 text-[0.8125rem]">
-              <Row
-                label="Name"
-                value={
-                  application.applicant ? (
-                    <Link
-                      className="text-primary hover:underline"
-                      href={`${basePath}/operators/${application.applicant.id}`}
-                    >
-                      {application.applicant.full_name}
-                    </Link>
-                  ) : (
-                    "—"
-                  )
-                }
-              />
-              <Row label="E-mail" value={application.applicant?.email ?? "—"} />
-              <Row label="Contact" value={application.applicant?.contact_number ?? "—"} />
-              <Row
-                label="Account status"
-                value={application.applicant?.account_status ?? "—"}
-                badge={
-                  application.applicant?.account_status === "active" ? "success" : "warning"
-                }
-              />
-            </dl>
-            <p className="mt-3 text-[0.75rem] text-muted">
-              Operator details above are the values declared on the application; the account links
-              the submission to a verified mobile login.
-            </p>
+            <CardHeader
+              title={application.is_walk_in ? "Walk-in applicant" : "Applicant account"}
+              icon={User}
+            />
+            {application.is_walk_in || !application.applicant ? (
+              <div className="space-y-3">
+                <Alert tone="info">
+                  Recorded at the counter. This applicant has no online account, so status changes
+                  are not sent to a driver app.
+                </Alert>
+                <dl className="space-y-2 text-[0.8125rem]">
+                  <Row label="Name" value={operatorName(application)} />
+                  <Row label="E-mail" value={application.operator_email ?? "—"} />
+                  <Row label="Contact" value={application.operator_contact_number} />
+                </dl>
+              </div>
+            ) : (
+              <>
+                <dl className="space-y-2 text-[0.8125rem]">
+                  <Row
+                    label="Name"
+                    value={
+                      <Link
+                        className="text-primary hover:underline"
+                        href={`${basePath}/operators/${application.applicant.id}`}
+                      >
+                        {application.applicant.full_name}
+                      </Link>
+                    }
+                  />
+                  <Row label="E-mail" value={application.applicant.email ?? "—"} />
+                  <Row label="Contact" value={application.applicant.contact_number ?? "—"} />
+                  <Row
+                    label="Account status"
+                    value={application.applicant.account_status ?? "—"}
+                    badge={application.applicant.account_status === "active" ? "success" : "warning"}
+                  />
+                </dl>
+                <p className="mt-3 text-[0.75rem] text-muted">
+                  Operator details above are the values declared on the application; the account
+                  links the submission to a verified mobile login.
+                </p>
+              </>
+            )}
           </Card>
 
           <Card>

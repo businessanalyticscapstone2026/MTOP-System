@@ -385,6 +385,10 @@ export function formatLongDate(value: string): string {
  * Must match the folder convention enforced by the storage policies and by
  * rpc_staff_attach_certificate(): `{operator profile id}/{franchise number}.pdf`.
  */
-export function certificateStoragePath(operatorId: string, franchiseNumber: string): string {
-  return `${operatorId}/${franchiseNumber}.pdf`;
+export function certificateStoragePath(
+  operatorId: string | null,
+  franchiseNumber: string,
+): string {
+  // Walk-in franchises have no account; the office still owns the certificate.
+  return `${operatorId ?? "walk-in"}/${franchiseNumber}.pdf`;
 }
