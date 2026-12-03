@@ -29,9 +29,9 @@ code, and several of them look like bugs but are deliberate.
 | What | Who uses it | URL |
 |---|---|---|
 | Console (sign-in) | Administrators, staff | <https://sangguniangbayan.mabini.mtop-system.techsite.live/> |
-| Driver install page | Drivers, operators | <https://sbtf-application.vercel.app/install/> |
-| Printable poster (A4) | Barangay and TODA notice boards | <https://sbtf-application.vercel.app/install/poster.html> |
-| Release manifest | The app's in-app update check | <https://sbtf-application.vercel.app/install/release.json> |
+| Driver install page | Drivers, operators | <https://mtop-system.app.techsite.live/install/> |
+| Printable poster (A4) | Barangay and TODA notice boards | <https://mtop-system.app.techsite.live/install/poster.html> |
+| Release manifest | The app's in-app update check | <https://mtop-system.app.techsite.live/install/release.json> |
 | APK downloads | GitHub Releases (binaries are not in git) | <https://github.com/SB-mabini/SBTF-System/releases> |
 | Supabase project | Backend, Edge Functions | <https://supabase.com/dashboard/project/qdtmzgaxktebyhsxrgvf> |
 
