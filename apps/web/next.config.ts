@@ -39,13 +39,13 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "2mb",
     },
-    // Reuse a recently visited console page from the client router cache while
-    // the server round trip completes. This makes back/forward and repeat
-    // navigation feel instant instead of showing a skeleton every time. Writes
-    // still invalidate the affected paths, so a mutation is never masked.
+    // Protected console pages must not be reused from the client router cache
+    // after sign-out, role changes or account suspension. `dynamic: 0` disables
+    // caching for dynamic segments; `static` has a 30-second floor in Next.js,
+    // so keep it at the minimum rather than the previous 180 seconds.
     staleTimes: {
-      dynamic: 15,
-      static: 180,
+      dynamic: 0,
+      static: 30,
     },
   },
   async headers() {
@@ -58,6 +58,21 @@ const nextConfig: NextConfig = {
         // Certificates and documents are always delivered through signed URLs.
         source: "/verify/:path*",
         headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
+      {
+        // Belt-and-braces for the authenticated consoles: even if a route is
+        // rendered statically by mistake, browsers and shared caches must not
+        // retain the HTML or RSC payload.
+        source: "/admin/:path*",
+        headers: [{ key: "Cache-Control", value: "no-store, max-age=0, must-revalidate" }],
+      },
+      {
+        source: "/staff/:path*",
+        headers: [{ key: "Cache-Control", value: "no-store, max-age=0, must-revalidate" }],
+      },
+      {
+        source: "/login",
+        headers: [{ key: "Cache-Control", value: "no-store, max-age=0, must-revalidate" }],
       },
     ];
   },

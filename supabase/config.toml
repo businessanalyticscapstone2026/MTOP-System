@@ -54,10 +54,34 @@ additional_redirect_urls = [
   "https://*.vercel.app/auth/confirm",
   "https://*.vercel.app/reset-password"
 ]
-jwt_expiry = 3600
+# Keep access tokens short-lived; refresh-token rotation keeps an active session
+# alive. The idle cut-off is enforced separately below.
+jwt_expiry = 1800
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
 enable_signup = true
+
+# Provider-level limits apply to every client, including the mobile app and
+# direct calls to /auth/v1/token. They are the cross-instance control that the
+# in-process web lockout cannot provide.
+[auth.rate_limit]
+# Verification e-mails per hour.
+email_sent = 5
+# SMS messages per hour (SMS signup is disabled, but keep the ceiling low).
+sms_sent = 5
+# Session refreshes per 5 minutes per IP address.
+token_refresh = 60
+# Sign-up and sign-in requests per 5 minutes per IP address.
+sign_in_sign_ups = 10
+# OTP / magic-link verifications per 5 minutes per IP address.
+token_verifications = 10
+
+# Server-side idle enforcement. The React timer is a usability layer; this is
+# the control that still applies if JavaScript is bypassed or the tab is closed.
+[auth.sessions]
+inactivity_timeout = "15m"
+# Absolute session lifetime, even for a continuously active user.
+timebox = "12h"
 
 [auth.email]
 enable_signup = true

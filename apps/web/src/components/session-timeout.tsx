@@ -1,13 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Clock } from "lucide-react";
 
 import { Modal } from "@/components/dialog";
 import { Button } from "@/components/ui";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { isDemoMode } from "@/lib/env";
+import {
+  SESSION_IDLE_TIMEOUT_MS,
+  SESSION_WARNING_MS,
+  idleRemainingMs,
+  warningDelayMs,
+} from "@/lib/auth/session-idle";
 
 /**
  * Signs the user out after a period of inactivity.
@@ -16,16 +21,52 @@ import { isDemoMode } from "@/lib/env";
  * paused to read or think was silently discarded mid-task. It now raises a
  * countdown modal first, giving them the chance to stay signed in. Any activity
  * (including using the buttons) resets the idle clock.
+ *
+ * Activity and sign-out are shared between tabs. Without that, one idle tab
+ * could sign the user out while another tab is actively being used.
  */
-const TIMEOUT_MS = 29 * 60 * 1000; // total idle time before sign-out
-const WARNING_MS = 30 * 1000; // how long before sign-out the warning appears
 const ACTIVITY_EVENTS = ["keydown", "click", "scroll", "touchstart"] as const;
+const ACTIVITY_KEY = "sbtf:session:last-activity";
+const CHANNEL_NAME = "sbtf-session-timeout";
+const ACTIVITY_WRITE_INTERVAL_MS = 1000;
+
+type SessionMessage = { type: "activity"; at: number } | { type: "signout" };
+
+function readStoredActivity(): number | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVITY_KEY);
+    const parsed = raw ? Number(raw) : Number.NaN;
+    return Number.isFinite(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeActivity(at: number): void {
+  try {
+    window.localStorage.setItem(ACTIVITY_KEY, String(at));
+  } catch {
+    // Storage can be unavailable (private mode, quota). The server-side
+    // inactivity timeout still applies.
+  }
+}
+
+function clearStoredActivity(): void {
+  try {
+    window.localStorage.removeItem(ACTIVITY_KEY);
+  } catch {
+    // Ignore.
+  }
+}
 
 export function SessionTimeout() {
-  const router = useRouter();
   const signOutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const warningTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastActivityRef = useRef<number>(0);
+  const lastStoredRef = useRef<number>(0);
+  const signingOutRef = useRef(false);
+  const channelRef = useRef<BroadcastChannel | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
 
   const clearTimers = useCallback(() => {
@@ -37,61 +78,125 @@ export function SessionTimeout() {
     countdownTimer.current = null;
   }, []);
 
-  const signOut = useCallback(async () => {
-    clearTimers();
-    setSecondsLeft(null);
+  const signOut = useCallback(
+    async (notifyOtherTabs = true) => {
+      if (signingOutRef.current) return;
+      signingOutRef.current = true;
 
-    if (!isDemoMode()) {
-      const supabase = getBrowserClient();
-      const { data } = await supabase.auth.getUser();
-      if (data.user) {
-        await supabase.rpc("rpc_log_activity", { p_action: "logout" });
+      clearTimers();
+      setSecondsLeft(null);
+      clearStoredActivity();
+
+      if (notifyOtherTabs) {
+        channelRef.current?.postMessage({ type: "signout" } satisfies SessionMessage);
       }
-      await supabase.auth.signOut();
-    }
 
-    router.push("/login");
-    router.refresh();
-  }, [clearTimers, router]);
+      if (!isDemoMode()) {
+        const supabase = getBrowserClient();
+        const { data } = await supabase.auth.getUser();
+        if (data.user) {
+          await supabase.rpc("rpc_log_activity", { p_action: "logout" });
+        }
+        // Revoke every refresh token for this account, not just this tab.
+        await supabase.auth.signOut({ scope: "global" });
+      }
 
-  // Schedules the warning and the sign-out without touching state, so it can run
-  // from inside the effect without tripping the "setState in effect" rule.
+      // A hard navigation discards the client router cache. `replace` also
+      // removes the protected page from the Back history.
+      window.location.replace("/login");
+    },
+    [clearTimers],
+  );
+
+  // Schedules the warning and the sign-out from the shared last-activity
+  // timestamp, so a tab opened later inherits the same deadline.
   const schedule = useCallback(() => {
     clearTimers();
 
-    // Show the warning first, then run the visible countdown down to sign-out.
+    const now = Date.now();
+    const remaining = idleRemainingMs(lastActivityRef.current, now);
+    const warningIn = warningDelayMs(lastActivityRef.current, now);
+
     warningTimer.current = setTimeout(() => {
-      setSecondsLeft(Math.ceil(WARNING_MS / 1000));
+      setSecondsLeft(Math.ceil(Math.min(SESSION_WARNING_MS, remaining) / 1000));
       countdownTimer.current = setInterval(() => {
         setSecondsLeft((previous) => (previous === null ? null : Math.max(previous - 1, 0)));
       }, 1000);
-    }, TIMEOUT_MS - WARNING_MS);
+    }, warningIn);
 
     signOutTimer.current = setTimeout(() => {
       void signOut();
-    }, TIMEOUT_MS);
+    }, remaining);
   }, [clearTimers, signOut]);
 
-  // Invoked by user activity: dismiss any visible warning and restart the clock.
+  // Invoked by user activity: dismiss any visible warning, publish the new
+  // timestamp to the other tabs, and restart the clock.
   const resetIdle = useCallback(() => {
+    const now = Date.now();
+    lastActivityRef.current = now;
     setSecondsLeft(null);
+
+    if (now - lastStoredRef.current >= ACTIVITY_WRITE_INTERVAL_MS) {
+      lastStoredRef.current = now;
+      storeActivity(now);
+    }
+    channelRef.current?.postMessage({ type: "activity", at: now } satisfies SessionMessage);
     schedule();
   }, [schedule]);
 
   useEffect(() => {
-    schedule();
+    const stored = readStoredActivity();
+    if (stored !== null && Date.now() - stored < SESSION_IDLE_TIMEOUT_MS) {
+      lastActivityRef.current = stored;
+    } else {
+      lastActivityRef.current = Date.now();
+      storeActivity(lastActivityRef.current);
+    }
+    lastStoredRef.current = Date.now();
 
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel(CHANNEL_NAME);
+      channelRef.current = channel;
+      channel.onmessage = (event: MessageEvent<SessionMessage>) => {
+        const message = event.data;
+        if (message?.type === "activity") {
+          lastActivityRef.current = message.at;
+          setSecondsLeft(null);
+          schedule();
+        } else if (message?.type === "signout") {
+          void signOut(false);
+        }
+      };
+    }
+
+    // Fallback for browsers without BroadcastChannel (and for tabs restored
+    // from the back/forward cache).
+    function onStorage(event: StorageEvent) {
+      if (event.key !== ACTIVITY_KEY || !event.newValue) return;
+      const at = Number(event.newValue);
+      if (!Number.isFinite(at)) return;
+      lastActivityRef.current = at;
+      setSecondsLeft(null);
+      schedule();
+    }
+    window.addEventListener("storage", onStorage);
+
+    schedule();
     for (const event of ACTIVITY_EVENTS) {
       document.addEventListener(event, resetIdle);
     }
 
     return () => {
       clearTimers();
+      channel?.close();
+      channelRef.current = null;
+      window.removeEventListener("storage", onStorage);
       for (const event of ACTIVITY_EVENTS) {
         document.removeEventListener(event, resetIdle);
       }
     };
-  }, [clearTimers, resetIdle, schedule]);
+  }, [clearTimers, resetIdle, schedule, signOut]);
 
   const remaining = secondsLeft ?? 0;
 

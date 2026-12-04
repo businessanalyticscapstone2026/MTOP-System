@@ -332,12 +332,24 @@ export async function signInAction(
   };
 }
 
-/** Client IP used to scope the lockout. Trusts the standard proxy headers. */
+/**
+ * Client IP used to scope the lockout.
+ *
+ * Platform-managed headers are preferred over a raw `X-Forwarded-For`, which a
+ * direct caller can spoof when the deployment is not behind a proxy that
+ * overwrites it. Vercel and Cloudflare both provide a trustworthy address.
+ */
 async function clientIp(): Promise<string> {
   const headerList = await headers();
+
+  const platformIp =
+    headerList.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    headerList.get("cf-connecting-ip")?.trim() ||
+    headerList.get("x-real-ip")?.trim();
+  if (platformIp) return platformIp;
+
   const forwarded = headerList.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (forwarded) return forwarded;
-  return headerList.get("x-real-ip")?.trim() || "unknown";
+  return forwarded || "unknown";
 }
 
 /** Only allow same-origin absolute paths; reject protocol-relative URLs. */

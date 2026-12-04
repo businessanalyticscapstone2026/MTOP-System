@@ -83,10 +83,11 @@ export function Topbar({
       if (data.user) {
         await supabase.rpc("rpc_log_activity", { p_action: "logout" });
       }
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "global" });
     }
-    router.push("/login");
-    router.refresh();
+    // A hard navigation discards the client router cache. `replace` also
+    // removes the protected page from the Back history.
+    window.location.replace("/login");
   }
 
   function submitSearch(event: React.FormEvent) {
